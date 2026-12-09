@@ -166,13 +166,13 @@ def _counts(rows: list[portability.ExportRow]) -> None:
 
 
 def cmd_export_csv(args: argparse.Namespace) -> int:
-    with closing(db.connect_existing(_out_dir(args))) as conn:
+    with closing(db.connect_readonly(_out_dir(args))) as conn:
         _counts(portability.export_csv(conn, Path(args.dir).expanduser()))
     return 0
 
 
 def cmd_account_list(args: argparse.Namespace) -> int:
-    with closing(db.connect_existing(_out_dir(args))) as conn:
+    with closing(db.connect_readonly(_out_dir(args))) as conn:
         for a in db.list_accounts(conn):
             span = f"{a['first']}..{a['last']}" if a["first"] else "-"
             print(f"{a['id']}\t{a['name']}\t{a['rows']}\t{span}\t{a['description']}")

@@ -8,7 +8,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from bankfetch import cli, db, demo, mcp_server
+from bankfetch import __version__, cli, db, demo, mcp_server
 
 TOOLS = {"list_accounts", "search_transactions", "summarize", "query"}
 
@@ -27,7 +27,8 @@ async def _session(out_dir):
         env={"PATH": "", "BANKFETCH_MCP_TOKEN": ""},
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-        await session.initialize()
+        init = await session.initialize()
+        assert init.server_info.version == __version__
         tools = {t.name for t in (await session.list_tools()).tools}
         result = await session.call_tool("list_accounts", {})
         return tools, result

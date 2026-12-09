@@ -1,4 +1,6 @@
+import os
 import sqlite3
+import stat
 from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal
@@ -101,3 +103,33 @@ def test_cli_demo_writes_and_refuses_overwrite(tmp_path, capsys):
     assert cli.main(["demo", "--output-dir", out]) == 1
     assert "already exists" in capsys.readouterr().err
     assert db.db_path(out).read_bytes() == before
+
+
+def test_account_list_missing_db_not_created(tmp_path, capsys):
+    out = str(tmp_path / "none")
+    assert cli.main(["account", "list", "--output-dir", out]) != 0
+    assert "No database" in capsys.readouterr().err
+    assert not (tmp_path / "none").exists()
+
+
+def test_read_only_connection_rejects_writes(demo_dir):
+    with closing(db.connect_readonly(demo_dir)) as conn, pytest.raises(sqlite3.OperationalError):
+        conn.execute("DELETE FROM transactions")
+
+
+@pytest.mark.parametrize("argv", [["account", "list"], ["export", "csv", "OUT"]])
+def test_read_commands_work_on_read_only_dir(demo_dir, tmp_path_factory, capsys, argv):
+    dest = tmp_path_factory.mktemp("csv")
+    argv = [str(dest) if a == "OUT" else a for a in argv]
+    path = db.db_path(demo_dir)
+    before = path.read_bytes()
+    path.chmod(0o444)
+    demo_dir.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        if os.access(demo_dir, os.W_OK):
+            pytest.skip("directory still writable (running as root)")
+        assert cli.main([*argv, "--output-dir", str(demo_dir)]) == 0
+        assert path.read_bytes() == before
+    finally:
+        demo_dir.chmod(stat.S_IRWXU)
+        path.chmod(0o600)

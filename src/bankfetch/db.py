@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import quote
 
 from .errors import BankfetchError
 from .model import Txn, parse_iso
@@ -132,6 +133,15 @@ def connect_existing(output_dir: str | Path) -> sqlite3.Connection:
     if not db_path(output_dir).is_file():
         raise DbError(f"No database at {db_path(output_dir)}.")
     return connect(output_dir)
+
+
+def connect_readonly(output_dir: str | Path) -> sqlite3.Connection:
+    path = db_path(output_dir)
+    if not path.is_file():
+        raise DbError(f"No database at {path}.")
+    conn = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 
 @contextmanager
