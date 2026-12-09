@@ -12,12 +12,12 @@ over MCP the model only ever sees those transactions, read-only.
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-dark.png">
-  <img src="docs/assets/dashboard-light.png" alt="Spending dashboard Claude built from bankfetch-mcp demo data">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sankey-dark.png">
+  <img src="docs/assets/sankey-light.png" alt="Sankey diagram of a year of income, spending and savings that Claude built from bankfetch-mcp demo data">
 </picture>
 <p align="center"><sub>A Claude artifact built from the prompt below. Fictional demo data.</sub></p>
 
-> Build me a dashboard of this year's spending, without the shared household account.
+> Show me where this year's money went as a Sankey, without the shared household account.
 
 Or ask: *"Which subscriptions did I pay in the last 90 days?"*, *"How much went to Deutsche Bahn
 per month?"*, *"Did the hotel refund on the AMEX ever arrive?"*
