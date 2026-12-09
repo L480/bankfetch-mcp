@@ -24,6 +24,7 @@ from mcp.types import ToolAnnotations
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from . import __version__
 from .db import db_path
 from .errors import ConfigError
 
@@ -321,7 +322,7 @@ def _run(path: Path, fn: Callable[[sqlite3.Connection], T]) -> Callable[[], T]:
 
 
 def build_server(path: Path) -> MCPServer:
-    server = MCPServer("bankfetch")
+    server = MCPServer("bankfetch", version=__version__)
 
     @server.tool(annotations=READ_ONLY)
     async def list_accounts() -> dict[str, Any]:
