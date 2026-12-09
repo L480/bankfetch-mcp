@@ -1,0 +1,41 @@
+services:
+  bankfetch:
+    image: ghcr.io/l480/bankfetch-mcp:${BANKFETCH_VERSION:-latest}
+    stdin_open: true
+    tty: true
+    user: "2416:2416"
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${BANKFETCH_CONFIG_DIR:-./config}:/config
+      - ${BANKFETCH_DATA_DIR:-./data}:/data
+
+  bankfetch-mcp:
+    image: ghcr.io/l480/bankfetch-mcp:${BANKFETCH_VERSION:-latest}
+    command: ["mcp"]
+    user: "2416:2416"
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      BANKFETCH_MCP_TOKEN: ${BANKFETCH_MCP_TOKEN:-}
+      BANKFETCH_MCP_ALLOWED_HOSTS: ${BANKFETCH_MCP_ALLOWED_HOSTS:-bankfetch-mcp:8000}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${BANKFETCH_DATA_DIR:-./data}:/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

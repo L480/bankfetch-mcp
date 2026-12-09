@@ -1,0 +1,74 @@
+[project]
+name = "bankfetch-mcp"
+version = "0.0.0"
+description = "Your German bank and broker transactions in one SQLite database, served to Claude and other AI assistants over MCP"
+keywords = ["mcp", "model-context-protocol", "banking", "finance", "claude", "sqlite", "amex", "c24", "scalable-capital", "hanseatic-bank"]
+readme = "README.md"
+license = "GPL-2.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=50.0.2",
+    "httpx[http2]>=0.29.0",
+    "mcp>=2.3.0",
+    "qrcode>=8.2",
+]
+
+[project.urls]
+Source = "https://github.com/L480/bankfetch-mcp"
+
+[project.scripts]
+bankfetch = "bankfetch.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bankfetch"]
+
+[tool.uv]
+exclude-newer = "7 days"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "G", "S", "PT", "C4", "PTH", "LOG"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501", "PT018", "PTH", "RUF015", "RUF059", "S101", "S105", "S106", "S108", "S603", "RUF012"]
+"src/bankfetch/providers/amex.py" = ["E501"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--cov=bankfetch",
+    "--cov-report=term-missing",
+]
+filterwarnings = ["error"]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.0",
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+    "respx>=0.23.1",
+    "types-qrcode>=8.2.0.20250506",
+    "ruff>=0.16.10",
+]

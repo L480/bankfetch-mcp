@@ -1,0 +1,34 @@
+name: Bank request
+description: Ask for a new bank or broker
+labels: [bank-request]
+body:
+  - type: input
+    id: bank
+    attributes:
+      label: Bank or broker
+      placeholder: e.g. DKB, ING, Trade Republic
+    validations:
+      required: true
+  - type: input
+    id: accounts
+    attributes:
+      label: Account types
+      placeholder: giro, credit card, depot, savings
+  - type: textarea
+    id: login
+    attributes:
+      label: Login and 2FA
+      description: How does the web or app login work? (password + push approval, SMS TAN, QR code ...)
+  - type: textarea
+    id: api
+    attributes:
+      label: Known APIs or projects
+      description: Web portal, app API, FinTS, existing open-source exporters.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - I can test with my account
+        - I want to implement it
+        - Neither, just asking

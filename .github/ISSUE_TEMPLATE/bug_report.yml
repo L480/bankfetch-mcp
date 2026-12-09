@@ -1,0 +1,26 @@
+name: Bug report
+description: Something broke during fetch or in the MCP server
+labels: [bug]
+body:
+  - type: input
+    id: bank
+    attributes:
+      label: Bank
+      placeholder: amex, c24, hanseatic, scalable, or mcp
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Image tag or `bankfetch --version`
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Excerpt from last-run.log
+      description: The log has no passwords or tokens, but it does contain transactions, names and account ids. Redact them before pasting.
+      render: text

@@ -1,0 +1,4 @@
+- [ ] `ruff check`, `ruff format --check`, `mypy` and `pytest` pass
+- [ ] Tests are offline, with synthetic data only (no real responses, names or account numbers)
+- [ ] Anything not confirmed against the real service is marked `UNVERIFIED`
+- [ ] New bank: section in `docs/banks.md`
