@@ -1,13 +1,13 @@
 <h1 align="center">bankfetch-mcp</h1>
 
 <p align="center">
-Your German bank and broker accounts in one local SQLite file,<br>
-served read-only to Claude and any other MCP client.
+Ask Claude about your money without giving it your bank login.<br>
+bankfetch pulls transactions from your banks into a local SQLite file;<br>
+over MCP the model only ever sees those transactions, read-only.
 </p>
 
 <p align="center">
 <a href="https://github.com/L480/bankfetch-mcp/actions/workflows/ci.yml"><img src="https://github.com/L480/bankfetch-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/L480/bankfetch-mcp/releases"><img src="https://img.shields.io/github/v/release/L480/bankfetch-mcp" alt="Release"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0-blue" alt="License"></a>
 </p>
 
@@ -24,6 +24,8 @@ per month?"*, *"Did the hotel refund on the AMEX ever arrive?"*
 
 ## Banks
 
+Every bank is one Python file, so any bank with a web or app login can be added. Built so far:
+
 | Bank | Accounts | Login |
 |---|---|---|
 | C24 | giro + every pocket | QR code + code from the C24 app |
@@ -31,8 +33,8 @@ per month?"*, *"Did the hotel refund on the AMEX ever arrive?"*
 | Hanseatic Bank | every credit card | password + app approval or SMS TAN |
 | Scalable Capital | cash account incl. trades, overnight | official [`sc` CLI](https://github.com/ScalableCapital/scalable-cli), device code |
 
-Missing yours? [Request it](../../issues/new?template=bank_request.yml) or add it: one Python
-file, see [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-bank).
+Missing yours? [Request it](../../issues/new?template=bank_request.yml) or
+[add it](CONTRIBUTING.md#adding-a-bank).
 
 ## Quick start
 
@@ -102,7 +104,8 @@ bearer token (`BANKFETCH_MCP_TOKEN`, 32+ characters); see `bankfetch-mcp` in
 
 ## Security
 
-- Bank logins live in an encrypted config (scrypt + AES-256-GCM). The MCP server never gets it.
+- Bank logins live in an encrypted config (scrypt + AES-256-GCM), unlocked only while you run
+  `fetch`. The MCP server never gets it, so neither does the model.
 - The MCP server opens the database read-only; `query` rejects writes, `ATTACH` and `PRAGMA`.
 - The database is plaintext, so protect the folder and its backups. Whatever Claude reads goes to
   your model provider like any other chat content.

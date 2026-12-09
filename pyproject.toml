@@ -1,8 +1,8 @@
 [project]
 name = "bankfetch-mcp"
 version = "0.0.0"
-description = "Your German bank and broker transactions in one SQLite database, served to Claude and other AI assistants over MCP"
-keywords = ["mcp", "model-context-protocol", "banking", "finance", "claude", "sqlite", "amex", "c24", "scalable-capital", "hanseatic-bank"]
+description = "Bank transactions in a local SQLite database, served read-only to Claude and other AI assistants over MCP; bank logins never reach the model"
+keywords = ["mcp", "model-context-protocol", "banking", "finance", "claude", "sqlite", "open-banking", "amex", "c24", "scalable-capital", "hanseatic-bank"]
 readme = "README.md"
 license = "GPL-2.0-only"
 license-files = ["LICENSE"]
