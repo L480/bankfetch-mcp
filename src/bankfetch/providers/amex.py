@@ -528,7 +528,7 @@ def parse_transaction(t: Json, pending: bool) -> Txn:
 INFO = ProviderInfo(
     name="amex",
     label="American Express (DE)",
-    defaults={"enabled": True, "user": "", "password": "", "otp_order": "ES", "state": {}},
+    defaults={"enabled": False, "user": "", "password": "", "otp_order": "ES", "state": {}},
     secret_keys=frozenset({"user", "password", "cards"}),
     login="Username + password, then a one-time code by e-mail or SMS.",
 )

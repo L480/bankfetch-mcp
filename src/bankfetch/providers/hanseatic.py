@@ -303,7 +303,7 @@ def _fetch_transactions(s: Session, number: str, since: date | None) -> list[Txn
 INFO = ProviderInfo(
     name="hanseatic",
     label="Hanseatic Bank",
-    defaults={"enabled": True, "login_id": "", "password": "", "state": {}},
+    defaults={"enabled": False, "login_id": "", "password": "", "state": {}},
     secret_keys=frozenset({"login_id", "password"}),
     login="Login ID + password, then approval in the Hanseatic app or an SMS TAN.",
 )

@@ -194,7 +194,7 @@ def _page_all(sc: Sc, base: list[str], since: date | None) -> list[Txn]:
 INFO = ProviderInfo(
     name="scalable",
     label="Scalable Capital",
-    defaults={"enabled": True, "sc_path": "sc"},
+    defaults={"enabled": False, "sc_path": "sc"},
     login="Browser login through the official 'sc' CLI.",
 )
 

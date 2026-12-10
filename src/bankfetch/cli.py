@@ -1,4 +1,5 @@
 import argparse
+import copy
 import getpass
 import json
 import os
@@ -10,11 +11,12 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from . import __version__, db, demo, portability
+from . import __version__, checklist, db, demo, portability
 from . import config as cfgmod
 from .errors import BankfetchError, ConfigError
 from .model import Json
 from .providers import PROVIDERS
+from .providers.base import ProviderInfo
 from .tmpdirs import shm_dir
 
 
@@ -40,30 +42,58 @@ def _yes(prompt: str, default: bool = True) -> bool:
     return default if not answer else answer in ("y", "yes", "j", "ja")
 
 
+def _ask_fields(info: ProviderInfo, bank: Json) -> None:
+    if info.login:
+        _err(f"{info.label}: {info.login}")
+    for key, default in info.defaults.items():
+        if key in ("enabled", "state") or not isinstance(default, str):
+            continue
+        current = bank.get(key)
+        current = current if isinstance(current, str) else default
+        if key in info.secret_keys:
+            hint = " (Enter keeps current)" if current else ""
+            bank[key] = getpass.getpass(f"{info.label} {key}{hint}: ") or current
+        else:
+            bank[key] = input(f"{info.label} {key} [{current}]: ").strip() or current
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     store = _store(args)
-    if store.exists() and not _yes(f"{store.path} exists. Overwrite?", default=False):
-        return 2
-    password = _ask_password_new()
-    data = cfgmod.new_config()
-    out = input(f"Output directory [{data['output_dir']}]: ").strip()
-    if out:
-        data["output_dir"] = out
-    for name in cfgmod.BANKS:
-        info = PROVIDERS[name].INFO
-        bank = data["banks"][name]
-        bank["enabled"] = _yes(f"Enable {info.label}?")
-        if not bank["enabled"]:
-            continue
-        if info.login:
-            _err(f"{info.label}: {info.login}")
-        for key, default in info.defaults.items():
-            if key in ("enabled", "state") or not isinstance(default, str):
-                continue
-            if key in info.secret_keys:
-                bank[key] = getpass.getpass(f"{info.label} {key}: ")
-            else:
-                bank[key] = input(f"{info.label} {key} [{default}]: ").strip() or default
+    first = not store.exists()
+    if first:
+        password = _ask_password_new()
+        data = cfgmod.new_config()
+    else:
+        password = getpass.getpass("Master password: ")
+        data = store.load(password)
+    banks: Json = data["banks"]
+    before = {n for n in cfgmod.BANKS if banks[n].get("enabled")}
+    items = [(n, PROVIDERS[n].INFO.label) for n in cfgmod.BANKS]
+    chosen = checklist.choose(items, set(before), "Banks to fetch")
+    added = [n for n in cfgmod.BANKS if n in chosen - before]
+    removed = [n for n in cfgmod.BANKS if n in before - chosen]
+    if first:
+        if not chosen:
+            _err("No bank selected; add banks later with: bankfetch init")
+        out = input(f"Output directory [{data['output_dir']}]: ").strip()
+        if out:
+            data["output_dir"] = out
+    elif not added and not removed:
+        _err("No changes.")
+        return 0
+    if removed:
+        names = ", ".join(PROVIDERS[n].INFO.label for n in removed)
+        if not _yes(
+            f"Remove {names} from the configuration (logins and saved login state)?",
+            default=False,
+        ):
+            return 2
+        for n in removed:
+            banks[n] = copy.deepcopy(PROVIDERS[n].INFO.defaults)
+            banks[n]["enabled"] = False
+    for n in added:
+        banks[n]["enabled"] = True
+        _ask_fields(PROVIDERS[n].INFO, banks[n])
     store.save(data, password)
     _err(f"Configuration saved: {store.path}")
     return 0
@@ -216,7 +246,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"bankfetch {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init", parents=[common], help="create the configuration")
+    p = sub.add_parser(
+        "init", parents=[common], help="create or update the configuration (pick banks)"
+    )
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser("config", parents=[common], help="show/change the configuration")

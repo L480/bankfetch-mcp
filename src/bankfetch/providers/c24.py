@@ -259,7 +259,7 @@ class C24:
 INFO = ProviderInfo(
     name="c24",
     label="C24",
-    defaults={"enabled": True},
+    defaults={"enabled": False},
     login="QR code scanned with the C24 app, then a 6-digit code from the app.",
 )
 

@@ -63,7 +63,7 @@ Your own data: delete the demo `bankfetch.db`, create `~/bankfetch-config` the s
 
 ```bash
 alias bankfetch='docker run -it --rm -v ~/bankfetch-config:/config -v ~/bankfetch-data:/data ghcr.io/l480/bankfetch-mcp'
-bankfetch init     # pick banks, enter logins, set a master password
+bankfetch init     # pick banks, enter logins, set a master password; re-run to add/remove banks
 bankfetch fetch    # whenever you want fresh data
 bankfetch account describe c24/pocket-household "Shared household account with my partner"
 ```

@@ -18,7 +18,7 @@ def test_registry_is_sorted_and_complete():
 
 def test_config_derived_from_registry():
     assert {"password", "login_id", "user", "cards"} == cfgmod.SECRET_KEYS
-    assert cfgmod.DEFAULTS["banks"]["scalable"] == {"enabled": True, "sc_path": "sc"}
+    assert cfgmod.DEFAULTS["banks"]["scalable"] == {"enabled": False, "sc_path": "sc"}
     assert cfgmod.DEFAULTS["banks"]["hanseatic"]["state"] == {}
     assert cfgmod.STATEFUL == ("amex", "hanseatic")
 
@@ -27,7 +27,7 @@ def test_normalize_fills_bank_added_after_init():
     old = {"output_dir": "x", "banks": {"c24": {"enabled": False}}}
     merged = cfgmod.normalize(old)
     assert merged["banks"]["c24"] == {"enabled": False}
-    assert merged["banks"]["scalable"] == {"enabled": True, "sc_path": "sc"}
+    assert merged["banks"]["scalable"] == {"enabled": False, "sc_path": "sc"}
     assert merged["banks"]["amex"]["otp_order"] == "ES"
     assert merged["banks"]["hanseatic"]["state"] == {}
 
