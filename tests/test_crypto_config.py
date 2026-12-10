@@ -147,7 +147,7 @@ def test_cli_init_show_set(tmp_path, monkeypatch, capsys, fast_kdf):
         + ["new-secret", "pw"]
     )
     monkeypatch.setattr("getpass.getpass", lambda prompt="": next(secrets))
-    answers = iter(["", "", "ES", "", "", "", "", "n"])
+    answers = iter(["amex hanseatic", "", "", "ES"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     assert cli.main(["--config", str(path), "init"]) == 0
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
@@ -229,3 +229,83 @@ def test_cli_edit_without_editor_fails_clearly(tmp_path, monkeypatch, capsys):
 def test_normalize_rejects_malformed_edits(bad):
     with pytest.raises(ConfigError):
         cfgmod.normalize(bad)
+
+
+def _seed(tmp_path, enabled=("amex", "hanseatic")):
+    store = cfgmod.ConfigStore(tmp_path / "c.enc", n=N)
+    data = cfgmod.new_config()
+    for name in enabled:
+        data["banks"][name]["enabled"] = True
+    data["banks"]["amex"]["password"] = "amex-secret"
+    data["banks"]["amex"]["state"] = {"device": "x"}
+    data["banks"]["hanseatic"]["password"] = "hb-secret"
+    data["banks"]["hanseatic"]["state"] = {"device": "y"}
+    store.save(data, "pw")
+    return store
+
+
+def _drive(monkeypatch, secrets, answers):
+    s, a = iter(secrets), iter(answers)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(s))
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(a))
+    return s, a
+
+
+def test_cli_init_rerun_adds_bank(tmp_path, monkeypatch, fast_kdf):
+    store = _seed(tmp_path)
+    s, a = _drive(monkeypatch, ["pw"], ["amex hanseatic scalable", "/usr/bin/sc"])
+    assert cli.main(["--config", str(store.path), "init"]) == 0
+    assert next(s, None) is None and next(a, None) is None
+    banks = store.load("pw")["banks"]
+    assert banks["scalable"] == {"enabled": True, "sc_path": "/usr/bin/sc"}
+    assert banks["amex"]["password"] == "amex-secret" and banks["amex"]["state"] == {"device": "x"}
+    assert banks["hanseatic"]["password"] == "hb-secret"
+
+
+def test_cli_init_rerun_secret_enter_keeps_current(tmp_path, monkeypatch, fast_kdf):
+    store = _seed(tmp_path, enabled=("hanseatic",))
+    _drive(monkeypatch, ["pw", "", "new-pw"], ["amex hanseatic", "", "ES"])
+    assert cli.main(["--config", str(store.path), "init"]) == 0
+    banks = store.load("pw")["banks"]
+    assert banks["amex"]["enabled"] is True
+    assert banks["amex"]["user"] == "" and banks["amex"]["password"] == "new-pw"
+
+
+def test_cli_init_rerun_removes_bank(tmp_path, monkeypatch, fast_kdf):
+    store = _seed(tmp_path)
+    _drive(monkeypatch, ["pw"], ["amex", "y"])
+    assert cli.main(["--config", str(store.path), "init"]) == 0
+    banks = store.load("pw")["banks"]
+    assert banks["hanseatic"] == {**cfgmod.new_config()["banks"]["hanseatic"], "enabled": False}
+    assert banks["amex"]["password"] == "amex-secret" and banks["amex"]["enabled"] is True
+
+
+def test_cli_init_remove_declined_leaves_file(tmp_path, monkeypatch, fast_kdf):
+    store = _seed(tmp_path)
+    before = store.path.read_bytes()
+    _drive(monkeypatch, ["pw"], ["amex", "n"])
+    assert cli.main(["--config", str(store.path), "init"]) == 2
+    assert store.path.read_bytes() == before
+
+
+def test_cli_init_no_changes_does_not_save(tmp_path, monkeypatch, capsys, fast_kdf):
+    store = _seed(tmp_path)
+    before = store.path.read_bytes()
+    _drive(monkeypatch, ["pw"], [""])
+    assert cli.main(["--config", str(store.path), "init"]) == 0
+    assert "No changes." in capsys.readouterr().err
+    assert store.path.read_bytes() == before
+
+
+def test_cli_init_rerun_wrong_password(tmp_path, monkeypatch, fast_kdf):
+    store = _seed(tmp_path)
+    _drive(monkeypatch, ["bad"], [])
+    assert cli.main(["--config", str(store.path), "init"]) == 2
+
+
+def test_cli_init_first_run_no_banks_note(tmp_path, monkeypatch, capsys, fast_kdf):
+    path = tmp_path / "c.enc"
+    _drive(monkeypatch, ["pw", "pw"], ["-", ""])
+    assert cli.main(["--config", str(path), "init"]) == 0
+    assert "No bank selected" in capsys.readouterr().err
+    assert not any(b["enabled"] for b in cfgmod.ConfigStore(path, n=N).load("pw")["banks"].values())

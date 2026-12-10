@@ -18,7 +18,7 @@ P_TRANSACTIONS = "/api/accounts/{id}/transactions"
 INFO = ProviderInfo(
     name="example",
     label="Example Bank",
-    defaults={"enabled": True, "user": "", "password": ""},
+    defaults={"enabled": False, "user": "", "password": ""},
     secret_keys=frozenset({"user", "password"}),
     login="User + password, then a 6-digit SMS code or an approval in the bank app.",
 )

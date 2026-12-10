@@ -129,8 +129,7 @@ def setup(tmp_path, monkeypatch):
     store = cfgmod.ConfigStore(tmp_path / "c.enc", n=N)
     data = cfgmod.new_config()
     data["output_dir"] = str(tmp_path / "out")
-    for name in ("hanseatic", "amex", "scalable"):
-        data["banks"][name]["enabled"] = False
+    data["banks"]["c24"]["enabled"] = True
     store.save(data, "pw")
     monkeypatch.setattr("getpass.getpass", lambda prompt="": "pw")
     return store
