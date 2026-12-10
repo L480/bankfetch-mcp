@@ -68,6 +68,8 @@ bankfetch fetch    # whenever you want fresh data
 bankfetch account describe c24/pocket-household "Shared household account with my partner"
 ```
 
+<img src="docs/assets/init.png" width="482" alt="bankfetch init: master password, then a checkbox list of banks">
+
 Account descriptions are how Claude knows what "without the household account" means.
 
 ## Refreshing
