@@ -114,6 +114,8 @@ jobs:
         run: |
           data="$(mktemp -d)"
           chmod 777 "${data}"
+          rules="$(mktemp -d)"
+          chmod 777 "${rules}"
           docker run --rm --read-only --cap-drop=ALL -v "${data}:/data" bankfetch:ci demo
           {
             printf '%s\n' \
@@ -121,8 +123,11 @@ jobs:
             '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
             sleep 3
-          } | docker run -i --rm --read-only --cap-drop=ALL -v "${data}:/data:ro" bankfetch:ci mcp --stdio > "${data}.out"
-          for tool in list_accounts search_transactions summarize query; do
+          } | docker run -i --rm --read-only --cap-drop=ALL -v "${data}:/data:ro" -v "${rules}:/rules" bankfetch:ci mcp --stdio --rules-dir /rules > "${data}.out"
+          for tool in list_accounts search_transactions summarize query \
+            categorization_list_rules categorization_test_rule categorization_unassigned \
+            categorization_upsert_rule categorization_deactivate_rule \
+            categorization_set_override categorization_delete_override; do
             grep -q "\"${tool}\"" "${data}.out"
           done
 

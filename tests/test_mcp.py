@@ -103,7 +103,15 @@ def test_auth_ok_and_tools_listed(client):
     resp = rpc(client, "tools/list")
     assert resp.status_code == 200
     tools = {t["name"]: t for t in resp.json()["result"]["tools"]}
-    assert set(tools) == {"list_accounts", "search_transactions", "summarize", "query"}
+    assert set(tools) == {
+        "list_accounts",
+        "search_transactions",
+        "summarize",
+        "query",
+        "categorization_list_rules",
+        "categorization_test_rule",
+        "categorization_unassigned",
+    }
     assert all(t["annotations"]["readOnlyHint"] for t in tools.values())
     assert "amount_cents" in tools["query"]["description"]
 

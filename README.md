@@ -98,17 +98,46 @@ The AMEX card above, the day after:
 
 `list_accounts`, `search_transactions` (date, text, amount, status, category and account
 filters), `summarize` (per month, account, category or counterparty) and `query` (one read-only
-`SELECT`).
+`SELECT`). The [categorization tools](#categorization-rules) are listed below.
 
 For remote clients, `bankfetch mcp` without `--stdio` serves Streamable HTTP on port 8000 behind a
 bearer token (`BANKFETCH_MCP_TOKEN`, 32+ characters); see `bankfetch-mcp` in
 [`compose.yaml`](compose.yaml). `bankfetch export csv <dir>` writes one CSV per account.
 
+## Categorization rules
+
+Let Claude sort your transactions into your own categories once, as rules that also cover future
+transactions; a scheduled task keeps them current.
+
+> Categorize my transactions: one rule per merchant, e.g. REWE → Groceries. List the ones you
+> weren't sure about.
+
+Opt-in with a writable folder (`chown` it to UID 2416 like the data folder):
+
+```bash
+claude mcp add bankfetch -- docker run -i --rm -v ~/bankfetch-data:/data:ro \
+  -v ~/bankfetch-rules:/rules ghcr.io/l480/bankfetch-mcp mcp --stdio --rules-dir /rules
+```
+
+Rules, per-transaction overrides and an append-only audit log live in `categorization.db`;
+`bankfetch.db` is never touched. The view `categorized` resolves every transaction (override, then
+the matching rule with the lowest priority number, else `Uncategorized`) and names its `source`
+(`override`, `rule:<id>` or `none`); `query` can read it. Tools: `categorization_unassigned`
+(optionally grouped by counterparty), `categorization_test_rule` (dry run),
+`categorization_upsert_rule`, `categorization_deactivate_rule`, `categorization_list_rules`,
+`categorization_set_override` and `categorization_delete_override`. Without `--rules-dir` only the
+read-only ones are offered and everything stays `Uncategorized`.
+
+`categorization.db` is the only copy of your rules: back it up with the data folder. It uses a
+rollback journal, so a plain file copy is consistent while no write is in flight; for a live copy
+use `sqlite3 categorization.db ".backup copy.db"`.
+
 ## Security
 
 - Bank logins live in an encrypted config (scrypt + AES-256-GCM), unlocked only while you run
   `fetch`. The MCP server never gets it, so neither does the model.
-- The MCP server opens the database read-only; `query` rejects writes, `ATTACH` and `PRAGMA`.
+- The MCP server opens `bankfetch.db` read-only; `query` rejects writes, `ATTACH` and `PRAGMA`.
+  With `--rules-dir` it also writes `categorization.db`, nothing else.
 - The database is plaintext, so protect the folder and its backups. Whatever Claude reads goes to
   your model provider like any other chat content.
 

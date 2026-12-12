@@ -24,7 +24,8 @@ from mcp.types import ToolAnnotations
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__
+from . import __version__, categorization
+from .categorization import Kind, RuleInput
 from .db import db_path
 from .errors import ConfigError
 
@@ -45,23 +46,48 @@ transactions(account_id -> accounts.id, id, booking_date 'YYYY-MM-DD', value_dat
   counterparty, description, category, original_amount, original_currency, isin, quantity,
   first_seen, updated_at; PK (account_id, id))
 runs(id, started_at, finished_at, banks, summary)
-amount_cents is integer cents; negative = money out, positive = money in."""
+amount_cents is integer cents; negative = money out, positive = money in.
+Categorization (own database, attached as `categorization`):
+rules(id, priority, active, counterparty_like, description_like, account_like, type_in,
+  direction, amount_min_cents, amount_max_cents, kind, category, merchant, spread_months, note,
+  created_at, updated_at, created_by), overrides(account_id, transaction_id, kind, category,
+  merchant, spread_months, note, created_at, updated_at, created_by),
+  audit_log(id, at, tool, source, entity, entity_key, old, new)
+View categorized(account_id, id, booking_date, amount_cents, currency, status, type, counterparty,
+  description, kind, category, merchant, spread_months, source): every transaction once with its
+  resolved category. source = 'override' | 'rule:<id>' | 'none' (no match: kind income/expense,
+  category 'Uncategorized'). Sum categorized.amount_cents per currency, not across currencies."""
+
+INSTRUCTIONS = """\
+bankfetch serves the user's bank transactions (read-only). Categorization: start with \
+categorization_unassigned(group_by="counterparty"). Prefer one rule per merchant \
+(counterparty_like "%PATTERN%") over overrides; overrides only for one-off exceptions. Run \
+categorization_test_rule before categorization_upsert_rule. Priorities in steps of 10, specific \
+rules lower than generic ones. Categories are free text: reuse existing ones (see \
+categorization_list_rules). If the write tools are available, set `source` (e.g. "weekly-task")."""
 
 
 class DbUnavailable(Exception):
     pass
 
 
-def open_ro(path: Path, timeout: float | None = None) -> sqlite3.Connection:
+def open_ro(
+    path: Path, timeout: float | None = None, rules_db: Path | None = None
+) -> sqlite3.Connection:
     if not path.is_file():
         raise ToolError(
             f"Database not found at {path}; run 'bankfetch fetch' first (or 'bankfetch demo')."
         )
     conn = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True, timeout=5)
     conn.row_factory = sqlite3.Row
+    conn.create_function("fold", 1, _fold, deterministic=True)
+    try:
+        categorization.setup_read(conn, rules_db)
+    except BaseException:
+        conn.close()
+        raise
     conn.execute("PRAGMA query_only = ON")
     conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
-    conn.create_function("fold", 1, _fold, deterministic=True)
     deadline = time.monotonic() + (timeout or TIMEOUT_S)
     conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
     return conn
@@ -276,6 +302,58 @@ def summarize_impl(
     return {"group_by": group_by, "groups": out[:MAX_LIMIT], "truncated": len(out) > MAX_LIMIT}
 
 
+def unassigned_impl(
+    conn: sqlite3.Connection,
+    *,
+    since: str | None,
+    categories: list[str] | None,
+    group_by: str,
+    limit: int | None,
+) -> dict[str, Any]:
+    since = _iso_date("since", since)
+    where = ["source = 'none'"]
+    args: list[Any] = []
+    if categories:
+        where[0] = f"(source = 'none' OR category IN ({', '.join('?' for _ in categories)}))"
+        args += categories
+    if since:
+        where.append("booking_date >= ?")
+        args.append(since)
+    cond = " AND ".join(where)
+    n = _limit(limit)
+    if group_by == "counterparty":
+        total_groups, total = conn.execute(
+            f"SELECT COUNT(DISTINCT COALESCE(norm(counterparty), '')), COUNT(*)"  # noqa: S608
+            f" FROM categorized WHERE {cond}",
+            args,
+        ).fetchone()
+        cur = conn.execute(
+            "SELECT MIN(counterparty) AS counterparty, COUNT(*) AS count,"  # noqa: S608
+            " SUM(amount_cents) AS sum_cents, MIN(booking_date) AS first_booking_date,"
+            " MAX(booking_date) AS last_booking_date,"
+            " GROUP_CONCAT(DISTINCT account_id) AS accounts,"
+            " MAX(description) AS sample_description"
+            f" FROM categorized WHERE {cond} GROUP BY norm(counterparty)"
+            " ORDER BY count DESC, ABS(sum_cents) DESC, counterparty LIMIT ?",
+            [*args, n + 1],
+        )
+        rows, truncated = _bounded(cur, n, dict)
+        return {
+            "groups": rows,
+            "total_groups": total_groups,
+            "total_transactions": total,
+            "truncated": truncated,
+        }
+    total = conn.execute(f"SELECT COUNT(*) FROM categorized WHERE {cond}", args).fetchone()[0]  # noqa: S608
+    cur = conn.execute(
+        f"SELECT * FROM categorized WHERE {cond}"  # noqa: S608
+        " ORDER BY booking_date DESC, account_id, id LIMIT ?",
+        [*args, n + 1],
+    )
+    rows, truncated = _bounded(cur, n, dict)
+    return {"rows": rows, "total": total, "truncated": truncated}
+
+
 _ALLOWED_ACTIONS = frozenset(
     {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 )
@@ -309,9 +387,11 @@ def query_impl(conn: sqlite3.Connection, sql: str, limit: int | None) -> dict[st
 T = TypeVar("T")
 
 
-def _run(path: Path, fn: Callable[[sqlite3.Connection], T]) -> Callable[[], T]:
+def _run(
+    path: Path, fn: Callable[[sqlite3.Connection], T], rules_db: Path | None = None
+) -> Callable[[], T]:
     def call() -> T:
-        with closing(open_ro(path)) as conn:
+        with closing(open_ro(path, rules_db=rules_db)) as conn:
             try:
                 return fn(conn)
             except sqlite3.OperationalError as exc:
@@ -321,8 +401,18 @@ def _run(path: Path, fn: Callable[[sqlite3.Connection], T]) -> Callable[[], T]:
     return call
 
 
-def build_server(path: Path) -> MCPServer:
-    server = MCPServer("bankfetch", version=__version__)
+def _txn_row(path: Path, aid: str, tid: str) -> sqlite3.Row | None:
+    with closing(open_ro(path)) as conn:
+        row: sqlite3.Row | None = conn.execute(
+            "SELECT status FROM transactions WHERE account_id = ? AND id = ?", (aid, tid)
+        ).fetchone()
+    return row
+
+
+def build_server(path: Path, rules_db: Path | None = None) -> MCPServer:
+    if rules_db is not None:
+        categorization.init_db(rules_db)
+    server = MCPServer("bankfetch", version=__version__, instructions=INSTRUCTIONS)
 
     @server.tool(annotations=READ_ONLY)
     async def list_accounts() -> dict[str, Any]:
@@ -330,7 +420,7 @@ def build_server(path: Path) -> MCPServer:
         first/last booking date. Read `description` to map phrases like "the household account" or
         "the joint account" to account ids; pass those ids as `accounts` / `exclude_accounts`
         to the other tools."""
-        return await anyio.to_thread.run_sync(_run(path, list_accounts_impl))
+        return await anyio.to_thread.run_sync(_run(path, list_accounts_impl, rules_db))
 
     @server.tool(annotations=READ_ONLY)
     async def search_transactions(
@@ -369,7 +459,7 @@ def build_server(path: Path) -> MCPServer:
                 exclude_accounts=exclude_accounts,
             )
 
-        return await anyio.to_thread.run_sync(_run(path, fn))
+        return await anyio.to_thread.run_sync(_run(path, fn, rules_db))
 
     @server.tool(annotations=READ_ONLY)
     async def summarize(
@@ -398,7 +488,7 @@ def build_server(path: Path) -> MCPServer:
                 exclude_accounts=exclude_accounts,
             )
 
-        return await anyio.to_thread.run_sync(_run(path, fn))
+        return await anyio.to_thread.run_sync(_run(path, fn, rules_db))
 
     @server.tool(
         annotations=READ_ONLY, description=f"Run one read-only SELECT/WITH statement.\n{SCHEMA_DOC}"
@@ -407,7 +497,126 @@ def build_server(path: Path) -> MCPServer:
         def fn(conn: sqlite3.Connection) -> dict[str, Any]:
             return query_impl(conn, sql, limit)
 
-        return await anyio.to_thread.run_sync(_run(path, fn))
+        return await anyio.to_thread.run_sync(_run(path, fn, rules_db))
+
+    @server.tool(annotations=READ_ONLY)
+    async def categorization_list_rules(active_only: bool = True) -> dict[str, Any]:
+        """List categorization rules by priority (lower wins), each with `applied`: the number of
+        transactions currently resolved by it. Reuse existing categories."""
+        return await anyio.to_thread.run_sync(
+            _run(path, lambda c: categorization.list_rules_impl(c, active_only), rules_db)
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    async def categorization_test_rule(rule: RuleInput, id: int | None = None) -> dict[str, Any]:
+        """Dry run, writes nothing: how many transactions a rule would match / take over and
+        examples that would change. With `id` it replaces that rule in the simulation. LIKE
+        patterns need `%` for substring (`%REWE%`), match case-insensitively and fold Unicode
+        (`ß` becomes `SS`). `type_in` is an exact, case-sensitive list. Amounts are signed cents."""
+        stored = categorization.validate_rule(rule)
+        return await anyio.to_thread.run_sync(
+            _run(path, lambda c: categorization.test_rule_impl(c, stored, id), rules_db)
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    async def categorization_unassigned(
+        since: str | None = None,
+        categories: list[str] | None = None,
+        group_by: Literal["transaction", "counterparty"] = "transaction",
+        limit: int = DEFAULT_LIMIT,
+    ) -> dict[str, Any]:
+        """Transactions still without a rule or override (source 'none'), plus those in the given
+        catch-all `categories`, newest first. `group_by="counterparty"` returns one row per
+        counterparty (count, sum_cents, date span, accounts, sample_description), most frequent
+        first, to write one rule per merchant. `since` is YYYY-MM-DD; `limit` caps rows/groups."""
+        return await anyio.to_thread.run_sync(
+            _run(
+                path,
+                lambda c: unassigned_impl(
+                    c, since=since, categories=categories, group_by=group_by, limit=limit
+                ),
+                rules_db,
+            )
+        )
+
+    if rules_db is None:
+        return server
+
+    write = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+    destructive = ToolAnnotations(
+        read_only_hint=False, destructive_hint=True, open_world_hint=False
+    )
+
+    async def applied(rule_id: int) -> int:
+        counts = await anyio.to_thread.run_sync(_run(path, categorization.applied_counts, rules_db))
+        return counts.get(f"rule:{rule_id}", 0)
+
+    @server.tool(annotations=write)
+    async def categorization_upsert_rule(
+        rule: RuleInput, id: int | None = None, source: str = "chat"
+    ) -> dict[str, Any]:
+        """Create a rule, or with `id` fully replace that rule (omitted fields become empty). All
+        set conditions must match; lower `priority` wins, ties by id; an override beats any rule.
+        Call categorization_test_rule first. Rules are never deleted, only deactivated."""
+        source = categorization.validate_source(source)
+        stored = categorization.validate_rule(rule)
+        row = await anyio.to_thread.run_sync(
+            lambda: categorization.upsert_rule(rules_db, stored, id, source)
+        )
+        return {"rule": categorization.rule_out(row), "applied": await applied(row["id"])}
+
+    @server.tool(annotations=write)
+    async def categorization_deactivate_rule(id: int, source: str = "chat") -> dict[str, Any]:
+        """Deactivate a rule (kept for the audit trail)."""
+        source = categorization.validate_source(source)
+        row, changed = await anyio.to_thread.run_sync(
+            lambda: categorization.deactivate_rule(rules_db, id, source)
+        )
+        return {"rule": categorization.rule_out(row), "changed": changed}
+
+    @server.tool(annotations=write)
+    async def categorization_set_override(
+        account_id: str,
+        transaction_id: str,
+        kind: Kind,
+        category: str | None = None,
+        merchant: str | None = None,
+        spread_months: int | None = None,
+        note: str | None = None,
+        source: str = "chat",
+    ) -> dict[str, Any]:
+        """Categorize one booked transaction, beating every rule. Only for one-off exceptions;
+        prefer a rule. `category` is required unless kind is transfer or ignore."""
+        source = categorization.validate_source(source)
+        outcome = categorization.validate_outcome(kind, category, merchant, spread_months, note)
+
+        def fn() -> dict[str, Any]:
+            row = _txn_row(path, account_id, transaction_id)
+            if row is None:
+                raise ToolError(f"Unknown transaction {account_id} / {transaction_id}.")
+            if row["status"] != "booked":
+                raise ToolError(
+                    "Transaction is pending and its id changes when booked; wait or use a rule."
+                )
+            stored = categorization.set_override(
+                rules_db, account_id, transaction_id, outcome, source
+            )
+            with closing(open_ro(path, rules_db=rules_db)) as conn:
+                cat = categorization.get_categorized(conn, account_id, transaction_id)
+            return {"override": stored, "transaction": cat}
+
+        return await anyio.to_thread.run_sync(fn)
+
+    @server.tool(annotations=destructive)
+    async def categorization_delete_override(
+        account_id: str, transaction_id: str, source: str = "chat"
+    ) -> dict[str, Any]:
+        """Remove an override; the transaction falls back to the rules."""
+        source = categorization.validate_source(source)
+        await anyio.to_thread.run_sync(
+            lambda: categorization.delete_override(rules_db, account_id, transaction_id, source)
+        )
+        return {"deleted": True}
 
     return server
 
@@ -437,7 +646,9 @@ class BearerAuth:
         await self.app(scope, receive, send)
 
 
-def build_app(path: Path, token: str, allowed_hosts: list[str] | None = None) -> ASGIApp:
+def build_app(
+    path: Path, token: str, allowed_hosts: list[str] | None = None, rules_db: Path | None = None
+) -> ASGIApp:
     if len(token) < MIN_TOKEN_LEN:
         raise ConfigError(f"BANKFETCH_MCP_TOKEN must be at least {MIN_TOKEN_LEN} characters.")
     security = TransportSecuritySettings(
@@ -445,7 +656,7 @@ def build_app(path: Path, token: str, allowed_hosts: list[str] | None = None) ->
         allowed_hosts=allowed_hosts or LOOPBACK_HOSTS,
         allowed_origins=[],
     )
-    app = build_server(path).streamable_http_app(
+    app = build_server(path, rules_db).streamable_http_app(
         stateless_http=True, json_response=True, transport_security=security
     )
     return BearerAuth(app, token)
@@ -462,10 +673,14 @@ def listen_socket(host: str, port: int) -> socket.socket:
     return socket.create_server((host, port), family=family, dualstack_ipv6=dual)
 
 
-def serve(output_dir: str) -> None:
+def _rules_db(rules_dir: str | None) -> Path | None:
+    return Path(rules_dir).expanduser() / categorization.RULES_DB_NAME if rules_dir else None
+
+
+def serve(output_dir: str, rules_dir: str | None = None) -> None:
     token = os.environ.get("BANKFETCH_MCP_TOKEN", "")
     hosts = [h.strip() for h in os.environ.get("BANKFETCH_MCP_ALLOWED_HOSTS", "").split(",")]
-    app = build_app(db_path(output_dir), token, [h for h in hosts if h])
+    app = build_app(db_path(output_dir), token, [h for h in hosts if h], _rules_db(rules_dir))
     sock = listen_socket(
         os.environ.get("BANKFETCH_MCP_HOST", "::"),
         int(os.environ.get("BANKFETCH_MCP_PORT", "8000")),
@@ -473,6 +688,6 @@ def serve(output_dir: str) -> None:
     uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[sock])
 
 
-def serve_stdio(output_dir: str) -> None:
+def serve_stdio(output_dir: str, rules_dir: str | None = None) -> None:
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
-    build_server(db_path(output_dir)).run("stdio")
+    build_server(db_path(output_dir), _rules_db(rules_dir)).run("stdio")

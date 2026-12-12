@@ -10,7 +10,15 @@ from mcp.client.stdio import stdio_client
 
 from bankfetch import __version__, cli, db, demo, mcp_server
 
-TOOLS = {"list_accounts", "search_transactions", "summarize", "query"}
+TOOLS = {
+    "list_accounts",
+    "search_transactions",
+    "summarize",
+    "query",
+    "categorization_list_rules",
+    "categorization_test_rule",
+    "categorization_unassigned",
+}
 
 
 @pytest.fixture
@@ -47,7 +55,7 @@ def test_stdio_subprocess_lists_tools_and_accounts(demo_dir):
 def test_stdio_needs_no_token(demo_dir, monkeypatch):
     called = {}
     monkeypatch.delenv("BANKFETCH_MCP_TOKEN", raising=False)
-    monkeypatch.setattr(mcp_server, "serve_stdio", lambda d: called.setdefault("dir", d))
+    monkeypatch.setattr(mcp_server, "serve_stdio", lambda d, r=None: called.update(dir=d, rules=r))
     assert cli.main(["mcp", "--stdio", "--output-dir", str(demo_dir)]) == 0
     assert called["dir"] == str(demo_dir)
 
