@@ -30,7 +30,8 @@ of the security surface:
   password) literally from the trace and the log; the trace still contains transaction data, do
   not share it unreviewed. The log is `0600` like the database.
 - **The container is hardened by default**: non-root user (UID 2416), read-only root file system,
-  no capabilities, `no-new-privileges`. Writable paths are `/config`, `/data` and `/tmp`.
+  no capabilities, `no-new-privileges`. Writable paths are `/config`, `/data`, `/tmp` and the
+  optional rules folder.
 - **MCP over stdio (`bankfetch mcp --stdio`)** needs no token: nothing listens, the client
   spawns the process. Mount `/data` read-only.
 - **MCP server (`bankfetch mcp`).** Static bearer token (`BANKFETCH_MCP_TOKEN`, at least 32
@@ -41,7 +42,10 @@ of the security surface:
   mount `/data` read-only. The database is opened `mode=ro` with `query_only`, the `query` tool
   allows one `SELECT`/`WITH` statement under a SQLite authorizer (no writes, `ATTACH`, `PRAGMA`),
   calls stop after 30 s and results are capped. `Host` headers are checked against
-  `BANKFETCH_MCP_ALLOWED_HOSTS` (DNS-rebinding protection). Do not publish the port; the token is
-  sent in clear text unless TLS terminates in front of it.
+  `BANKFETCH_MCP_ALLOWED_HOSTS` (DNS-rebinding protection). With `--rules-dir` the server writes
+  only `categorization.db`, through fixed parameterized statements on its own connection (SQLite
+  authorizer, no `ATTACH`); `bankfetch.db` stays `mode=ro` and can stay a `:ro` mount. Anyone with
+  the token can change categorization (audited, append-only log) but not transactions.
+  Do not publish the port; the token is sent in clear text unless TLS terminates in front of it.
 - The Scalable CLI binary is downloaded at image build time and verified against the vendor's
   minisign signature and SHA256SUMS; the build fails if either check fails.

@@ -218,7 +218,7 @@ def cmd_account_describe(args: argparse.Namespace) -> int:
 def cmd_mcp(args: argparse.Namespace) -> int:
     from .mcp_server import serve, serve_stdio
 
-    (serve_stdio if args.stdio else serve)(_out_dir(args))
+    (serve_stdio if args.stdio else serve)(_out_dir(args), args.rules_dir)
     return 0
 
 
@@ -307,6 +307,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--stdio",
         action="store_true",
         help="speak MCP on stdin/stdout instead of HTTP (no token needed)",
+    )
+    p.add_argument(
+        "--rules-dir",
+        default=os.environ.get("BANKFETCH_RULES_DIR") or None,
+        help="writable directory for categorization.db; enables the categorization write tools"
+        " (env: BANKFETCH_RULES_DIR)",
     )
     p.set_defaults(func=cmd_mcp)
 
