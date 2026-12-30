@@ -1,7 +1,8 @@
 name: Release
 
 # Publishing happens ONLY here, and ONLY when a `v*` release tag is pushed:
-# amd64 + arm64 image to GHCR with semver + latest + sha- tags, plus a GitHub Release.
+# amd64 + arm64 image to GHCR with semver + latest + sha- tags, cosign-signed, plus a
+# GitHub Release.
 # Plain pushes to main never publish anything. The repo keeps version 0.0.0;
 # the version comes from the tag via the VERSION build arg.
 on:
@@ -25,6 +26,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # cosign keyless signing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +59,8 @@ jobs:
             type=semver,pattern={{major}}
             type=raw,value=latest
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -69,6 +72,13 @@ jobs:
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign image (keyless)
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "ghcr.io/${REPO_OWNER}/bankfetch-mcp@${IMAGE_DIGEST}"
 
   github-release:
     name: Create GitHub Release
